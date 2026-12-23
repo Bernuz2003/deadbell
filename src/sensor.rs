@@ -19,6 +19,13 @@ pub struct Canary {
     pub rule: &'static str,
 }
 
+impl Canary {
+    /// Whether process `pid`, which ran this command, raised its alarm.
+    pub fn heard(&self, pid: u32, alerts: &[Alert]) -> bool {
+        alerts.iter().any(|alert| alert.pid == pid && alert.rule == self.rule)
+    }
+}
+
 pub trait Sensor {
     /// Installs the sensor from `files` and starts it, sending its output to `log`.
     fn start(&self, files: &Path, log: File) -> Result<Child>;

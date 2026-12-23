@@ -22,8 +22,8 @@ pub struct Plan {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Observations {
     pub kernel: String,
-    /// The sensor still raised a known alarm after the last case: its silence can be trusted.
-    pub sensor_alive_at_end: bool,
+    /// Process that raised the known alarm after the last case. Without it, silence cannot be trusted.
+    pub final_canary: Option<u32>,
     pub executions: Vec<Execution>,
 }
 

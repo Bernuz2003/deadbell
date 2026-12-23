@@ -31,7 +31,7 @@ pub fn run(payload: &Path) -> Result<()> {
 
     let sensor = sensor::by_name(&plan.sensor)?;
     let mut daemon = sensor.start(&payload.join(layout::SENSOR_DIR), File::create(&log)?)?;
-    ensure!(rings(sensor, &log, STARTUP)?, "the sensor never raised its known alarm");
+    ensure!(rings(sensor, &log, STARTUP)?.is_some(), "the sensor never raised its known alarm");
 
     let mut executions = Vec::new();
     for round in 0..plan.rounds {
@@ -45,17 +45,17 @@ pub fn run(payload: &Path) -> Result<()> {
 
     // Nothing guarantees that alarms are delivered in order: leave the last ones time to arrive.
     thread::sleep(DRAIN);
-    let sensor_alive_at_end = rings(sensor, &log, STARTUP)?;
+    let final_canary = rings(sensor, &log, STARTUP)?;
     stop(&mut daemon)?;
 
     let kernel = fs::read_to_string("/proc/sys/kernel/osrelease")?.trim().to_owned();
-    let observations = Observations { kernel, sensor_alive_at_end, executions };
+    let observations = Observations { kernel, final_canary, executions };
     fs::write(results.join(layout::OBSERVATIONS), serde_json::to_vec_pretty(&observations)?)?;
     Ok(())
 }
 
-/// Repeats the canary until the sensor reports it.
-fn rings(sensor: &dyn Sensor, log: &Path, timeout: Duration) -> Result<bool> {
+/// Repeats the canary until the sensor reports it, and returns the process that was heard.
+fn rings(sensor: &dyn Sensor, log: &Path, timeout: Duration) -> Result<Option<u32>> {
     let canary = sensor.canary();
     let deadline = Instant::now() + timeout;
     while Instant::now() < deadline {
@@ -68,13 +68,13 @@ fn rings(sensor: &dyn Sensor, log: &Path, timeout: Duration) -> Result<bool> {
         child.wait()?;
         let heard = wait_until(Duration::from_secs(1), || {
             let text = String::from_utf8_lossy(&fs::read(log)?).into_owned();
-            Ok(sensor::parse_alerts(sensor, &text).iter().any(|a| a.pid == pid && a.rule == canary.rule))
+            Ok(canary.heard(pid, &sensor::parse_alerts(sensor, &text)))
         })?;
         if heard {
-            return Ok(true);
+            return Ok(Some(pid));
         }
     }
-    Ok(false)
+    Ok(None)
 }
 
 fn execute(action: &Action, case: &Case) -> Result<(Option<u32>, Outcome)> {

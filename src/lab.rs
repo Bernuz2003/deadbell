@@ -15,7 +15,9 @@ use crate::{
 };
 
 const IMAGE: &str = "images/debian-13-nocloud-amd64.qcow2";
-const TIMEOUT: Duration = Duration::from_secs(300);
+/// Generous: a round takes about 6 seconds.
+const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
+const ROUND_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// Returns the folder with the results.
 pub fn run(
@@ -65,16 +67,16 @@ pub fn run(
     disk::create(&image, &staging)?;
     fs::remove_dir_all(&staging)?;
     let console = run.join("console.log");
-    vm::run(&assets.join(IMAGE), &image, &console, TIMEOUT)?;
+    vm::run(&assets.join(IMAGE), &image, &console, BOOT_TIMEOUT + ROUND_TIMEOUT * rounds)?;
     disk::extract(&image, layout::RESULTS_DIR, &run)?;
     fs::remove_file(&image)?;
 
     let results = run.join(layout::RESULTS_DIR);
     ensure!(
         results.join(layout::OBSERVATIONS).exists(),
-        "the guest did not finish: {}",
-        fs::read_to_string(results.join("guest.log"))
-            .unwrap_or_else(|_| format!("see {}", console.display()))
+        "the guest did not finish, see {}\n{}",
+        run.display(),
+        fs::read_to_string(results.join("guest.log")).unwrap_or_default()
     );
     Ok(run)
 }

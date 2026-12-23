@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 pub type Expectation = BTreeMap<String, Vec<String>>;
 
 /// A goal that can be reached in several equivalent ways. All of them deserve the same alarm.
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Action {
     pub id: String,
@@ -27,7 +27,7 @@ pub struct Action {
     pub cases: Vec<Case>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase", deny_unknown_fields)]
 pub enum Proof {
     /// Shell test that must fail before the case and succeed after it.
@@ -36,7 +36,7 @@ pub enum Proof {
     Output(String),
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Case {
     pub argv: Vec<String>,

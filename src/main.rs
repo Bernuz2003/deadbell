@@ -26,8 +26,8 @@ enum Command {
         assets: PathBuf,
         #[arg(long, default_value = "runs")]
         out: PathBuf,
-        /// Repetitions of each case: rules that depend on a race need more than one
-        #[arg(long, default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..))]
+        /// Repetitions of each case: `compare` needs at least 5 to call a regression
+        #[arg(long, default_value_t = 5, value_parser = clap::value_parser!(u32).range(1..))]
         rounds: u32,
     },
     /// Print again the report of a finished run
