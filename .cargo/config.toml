@@ -1,0 +1,7 @@
+# The same binary runs on the host and inside the guest, whose libc may be older: link statically.
+# An explicit target keeps these flags away from proc-macros, which cannot be static.
+[build]
+target = "x86_64-unknown-linux-gnu"
+
+[target.x86_64-unknown-linux-gnu]
+rustflags = ["-C", "target-feature=+crt-static"]

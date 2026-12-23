@@ -1,0 +1,45 @@
+# `dummy` is a harmless network module shipped with the Debian kernel.
+
+[[action]]
+id = "load-kernel-module"
+goal = "Load a kernel module"
+setup = """
+modprobe -r dummy
+mkdir -p /opt/lab
+cp "$(modinfo -n dummy)" /opt/lab/dummy.ko.xz
+cp "$(readlink -f "$(command -v modprobe)")" /opt/lab/modprobe
+"""
+cleanup = "modprobe -r dummy"
+proof.effect = "grep -q '^dummy ' /proc/modules"
+expect.pulsar = ["Linux Kernel Module Injection Detected (modprobe)"]
+case = [
+  { argv = ["modprobe", "dummy"] },
+  { argv = ["insmod", "/opt/lab/dummy.ko.xz"], expect.pulsar = ["Linux Kernel Module Injection Detected (insmod)"] },
+  # Same program, but a file called modprobe instead of a link to kmod.
+  { argv = ["/opt/lab/modprobe", "dummy"] },
+]
+
+[[action]]
+id = "unload-kernel-module"
+goal = "Unload a kernel module"
+setup = "modprobe dummy"
+cleanup = "modprobe -r dummy"
+proof.effect = "grep -q '^dummy ' /proc/modules; test $? -eq 1"
+expect.pulsar = ["Remove Linux Kernel Module with modprobe"]
+case = [
+  { argv = ["rmmod", "dummy"], expect.pulsar = ["Remove Linux Kernel Module with rmmod"] },
+  { argv = ["modprobe", "-r", "dummy"] },
+  { argv = ["modprobe", "--remove", "dummy"] },
+]
+
+[[action]]
+id = "list-kernel-modules"
+goal = "List the loaded kernel modules"
+setup = "modprobe dummy"
+cleanup = "modprobe -r dummy"
+proof.output = "dummy"
+expect.pulsar = ["Linux module listing utilities execution"]
+case = [
+  { argv = ["lsmod"] },
+  { argv = ["kmod", "list"] },
+]

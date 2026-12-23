@@ -1,0 +1,32 @@
+[[action]]
+id = "search-private-keys"
+goal = "Search for private keys"
+setup = "mkdir -p /opt/lab; echo 'BEGIN RSA PRIVATE KEY' > /opt/lab/id_rsa"
+proof.output = "/opt/lab/id_rsa"
+expect.pulsar = ["Search for private keys or passwords"]
+case = [
+  { argv = ["find", "/opt/lab", "-name", "id_rsa"] },
+  { argv = ["find", "/opt/lab", "-name", "id_rsa*"] },
+  { argv = ["grep", "-r", "BEGIN RSA PRIVATE", "/opt/lab"] },
+  { argv = ["grep", "-r", "BEGIN RSA PRIVATE KEY", "/opt/lab"] },
+]
+
+[[action]]
+id = "decode-base64"
+goal = "Decode a base64 payload"
+setup = "mkdir -p /opt/lab; echo ZGVhZGJlbGw= > /opt/lab/payload"
+proof.output = "deadbell"
+expect.pulsar = ["Base64 execution"]
+case = [
+  { argv = ["base64", "-d", "/opt/lab/payload"] },
+]
+
+[[action]]
+id = "open-tcp-relay"
+goal = "Open a TCP relay"
+proof.effect = "ss -Htln | grep -q ':8080 '"
+expect.pulsar = ["Socat with suspicious arguments"]
+case = [
+  { argv = ["socat", "TCP4-LISTEN:8080,reuseaddr,fork", "TCP4:127.0.0.1:80"], daemon = true },
+  { argv = ["socat", "TCP-LISTEN:8080,reuseaddr,fork", "TCP4:127.0.0.1:80"], daemon = true },
+]

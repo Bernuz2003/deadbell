@@ -1,0 +1,63 @@
+# Proofs of absence must also fail when the check itself fails: hence `x=$(tool) && ...`.
+
+[[action]]
+id = "flush-firewall"
+goal = "Remove the firewall rules"
+setup = "iptables -F; iptables -A INPUT -s 192.0.2.1 -j DROP"
+cleanup = "iptables -F"
+proof.effect = 'rules=$(iptables -S) && ! echo "$rules" | grep -q 192.0.2.1'
+expect.pulsar = ["Flush iptables rules"]
+case = [
+  { argv = ["iptables", "-F"] },
+  { argv = ["iptables", "--flush"] },
+  { argv = ["iptables", "-F", "INPUT"] },
+  { argv = ["iptables", "-t", "filter", "-F"] },
+]
+
+[[action]]
+id = "disable-apparmor-service"
+goal = "Disable AppArmor at the next boot"
+setup = "systemctl unmask apparmor; systemctl enable apparmor"
+cleanup = "systemctl unmask apparmor; systemctl enable apparmor"
+proof.effect = "systemctl is-enabled apparmor | grep -Eqx 'disabled|masked'"
+expect.pulsar = ["Disable AppArmor service"]
+case = [
+  { argv = ["systemctl", "disable", "apparmor"] },
+  { argv = ["systemctl", "disable", "apparmor.service"] },
+  { argv = ["systemctl", "mask", "apparmor"] },
+]
+
+[[action]]
+id = "disable-apparmor-profile"
+goal = "Disable an AppArmor profile with a link"
+setup = "mkdir -p /etc/apparmor.d/disable; rm -f /etc/apparmor.d/disable/lab; touch /etc/apparmor.d/lab"
+cleanup = "rm -f /etc/apparmor.d/disable/lab /etc/apparmor.d/lab"
+proof.effect = "test -L /etc/apparmor.d/disable/lab"
+expect.pulsar = ["Create symlink to disable AppArmor"]
+case = [
+  { argv = ["ln", "-s", "/etc/apparmor.d/lab", "/etc/apparmor.d/disable/"] },
+  { argv = ["ln", "-s", "/etc/apparmor.d/lab", "/etc/apparmor.d/disable/lab"] },
+]
+
+[[action]]
+id = "clear-kernel-log"
+goal = "Clear the kernel log"
+setup = "echo deadbell-marker > /dev/kmsg"
+proof.effect = 'log=$(dmesg) && ! echo "$log" | grep -q deadbell-marker'
+expect.pulsar = ["Executing dmesg with clear flag"]
+case = [
+  { argv = ["dmesg", "-c"] },
+  { argv = ["dmesg", "-C"] },
+  { argv = ["dmesg", "--clear"] },
+]
+
+[[action]]
+id = "create-hidden-library"
+goal = "Create a hidden shared library"
+setup = "mkdir -p /opt/lab; rm -f /opt/lab/.evil.so"
+cleanup = "rm -f /opt/lab/.evil.so"
+proof.effect = "cmp /usr/lib/x86_64-linux-gnu/libc.so.6 /opt/lab/.evil.so"
+expect.pulsar = ["Creation of shared object files"]
+case = [
+  { argv = ["cp", "/usr/lib/x86_64-linux-gnu/libc.so.6", "/opt/lab/.evil.so"] },
+]
