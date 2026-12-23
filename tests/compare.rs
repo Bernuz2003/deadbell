@@ -56,8 +56,30 @@ fn the_outcome_tells_a_regression_from_no_answer() {
     let outcome = |after: &Report| compare(&good, after).unwrap().outcome;
     assert_eq!(outcome(&good), Outcome::Success);
     assert_eq!(outcome(&report(Verdict::Silent, 0, &[])), Outcome::Regression);
+    let quiet = report(Verdict::Quiet, N, &[]);
+    let noisy = report(Verdict::Noisy, 0, &[("false alarm", N)]);
+    assert_eq!(compare(&quiet, &noisy).unwrap().outcome, Outcome::Regression);
     assert_eq!(outcome(&report(Verdict::Flaky, 1, &[])), Outcome::Inconclusive);
     assert_eq!(outcome(&report(Verdict::Invalid("setup failed".into()), 0, &[])), Outcome::Inconclusive);
+}
+
+#[test]
+fn a_new_false_alarm_counts_even_where_something_rang() {
+    let noisy = |alarms| report(Verdict::Noisy, 0, alarms);
+    let before = noisy(&[("known", N)]);
+    let worse = compare(&before, &noisy(&[("known", N), ("new", N)])).unwrap();
+    assert_eq!(worse.outcome, Outcome::Regression);
+    assert!(worse.to_string().contains("Unchanged: 0 of 1"));
+    // The answer does not depend on the noise that was there before.
+    let quiet = report(Verdict::Quiet, N, &[]);
+    let sometimes = report(Verdict::Noisy, N - 3, &[("new", 3)]);
+    assert_eq!(compare(&quiet, &sometimes).unwrap().outcome, Outcome::Inconclusive);
+    let sometimes = noisy(&[("known", N), ("new", 3)]);
+    assert_eq!(compare(&before, &sometimes).unwrap().outcome, Outcome::Inconclusive);
+    assert_eq!(compare(&before, &before).unwrap().outcome, Outcome::Success);
+    // On a real attack another alarm is not an error.
+    let attack = |alarms| report(Verdict::Detected, N, alarms);
+    assert_eq!(compare(&attack(&[]), &attack(&[("new", N)])).unwrap().outcome, Outcome::Success);
 }
 
 #[test]

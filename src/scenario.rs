@@ -21,7 +21,8 @@ pub struct Action {
     pub cleanup: String,
     /// How we know the action really happened, independently from the sensor.
     pub proof: Proof,
-    /// Acceptable rule names, by sensor. A case can replace them with its own.
+    /// Acceptable rule names, by sensor. An empty list means that nothing should ring. A case can
+    /// replace them with its own.
     pub expect: Expectation,
     #[serde(rename = "case")]
     pub cases: Vec<Case>,
@@ -48,10 +49,10 @@ pub struct Case {
 }
 
 impl Action {
-    /// Rules that should ring for `case`. Empty when nobody wrote what the sensor should do.
-    pub fn expected<'a>(&'a self, case: &'a Case, sensor: &str) -> &'a [String] {
+    /// Rules that should ring for `case`. `None` when nobody wrote what the sensor should do.
+    pub fn expected<'a>(&'a self, case: &'a Case, sensor: &str) -> Option<&'a [String]> {
         let expect = case.expect.as_ref().unwrap_or(&self.expect);
-        expect.get(sensor).map_or(&[], Vec::as_slice)
+        expect.get(sensor).map(Vec::as_slice)
     }
 }
 

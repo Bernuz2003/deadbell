@@ -59,7 +59,15 @@ fn a_saved_report_replaces_its_run() {
     fs::write(&file, serde_json::to_string(&report).unwrap()).unwrap();
     assert_eq!(compare(&report, &load(&file).unwrap()).unwrap().outcome, Outcome::Success);
 
-    let newer = fs::read_to_string(&file).unwrap().replace("\"schema\":1", "\"schema\":2");
+    let newer = fs::read_to_string(&file).unwrap().replace("\"schema\":2", "\"schema\":3");
     fs::write(&file, newer).unwrap();
-    assert!(format!("{:#}", load(&file).unwrap_err()).contains("schema 2"));
+    assert!(format!("{:#}", load(&file).unwrap_err()).contains("schema 3"));
+}
+
+#[test]
+fn a_missing_expectation_is_not_ordinary_activity() {
+    let run = finished("no-expectation", 1, None);
+    let plan = fs::read_to_string(run.join("plan.json")).unwrap();
+    fs::write(run.join("plan.json"), plan.replace(r#"{"pulsar":["wanted"]}"#, "{}")).unwrap();
+    assert!(format!("{:#}", load(&run).unwrap_err()).contains("without expectation"));
 }

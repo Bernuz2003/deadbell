@@ -1,10 +1,10 @@
 {
-  "schema": 1,
+  "schema": 2,
   "sensor": "pulsar",
   "release": "0.10.1",
   "files": "099eb802a130f3cab8971c5b7b37c537aeac1845ac68c140ac40c1ae5800c0f7",
   "image": "f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f",
-  "scenarios": "63585b12dd5815847017f9ef9d4bf78d252ec6b844ea8d810cb8f85f41d00526",
+  "scenarios": "15de2c391c3eb59df3802b7a1611f267a959294dcbdfdf041bf6601e997f56fd",
   "kernel": "6.12.122+deb13-amd64",
   "rounds": 5,
   "trusted": true,
@@ -85,6 +85,41 @@
         },
         "FileCreated payload.filename": {
           "/opt/lab/.evil.so": {
+            "times": 5,
+            "rounds": 5
+          }
+        }
+      }
+    },
+    {
+      "action": "read-text-file",
+      "goal": "Read a text file",
+      "command": "cat /opt/lab/notes.txt",
+      "verdict": "quiet",
+      "expected": {
+        "times": 5,
+        "rounds": 5
+      },
+      "others": {},
+      "seen": {
+        "Exec header.image": {
+          "/usr/bin/cat": {
+            "times": 1,
+            "rounds": 5
+          },
+          "/usr/local/bin/deadbell": {
+            "times": 4,
+            "rounds": 5
+          }
+        },
+        "Exec payload.argv": {
+          "[\"cat\",\"/opt/lab/notes.txt\"]": {
+            "times": 5,
+            "rounds": 5
+          }
+        },
+        "Exec payload.filename": {
+          "/usr/bin/cat": {
             "times": 5,
             "rounds": 5
           }

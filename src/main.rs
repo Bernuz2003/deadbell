@@ -33,6 +33,9 @@ enum Command {
         /// Release to test: a folder in the assets of the sensor
         #[arg(long, default_value = "0.10.1")]
         release: String,
+        /// Folder with the files to change in the release, for example `rules/`: tries a fix
+        #[arg(long)]
+        overlay: Option<PathBuf>,
         #[arg(long, default_value = "scenarios")]
         scenarios: PathBuf,
         #[arg(long, default_value = "assets")]
@@ -76,8 +79,16 @@ fn main() -> ExitCode {
 fn execute(command: Command) -> Result<Outcome> {
     match command {
         Command::Fetch { manifest, assets } => assets::fetch(&manifest, &assets)?,
-        Command::Run { sensor, release, scenarios, assets, out, rounds, json } => {
-            let run = lab::run(&sensor, &release, &scenarios, &assets, &out, rounds)?;
+        Command::Run { sensor, release, overlay, scenarios, assets, out, rounds, json } => {
+            let run = lab::run(&lab::Request {
+                sensor: &sensor,
+                release: &release,
+                overlay: overlay.as_deref(),
+                scenarios: &scenarios,
+                assets: &assets,
+                out: &out,
+                rounds,
+            })?;
             eprintln!("Raw data: {}", run.display());
             let report = report::load(&run)?;
             return show(&report, report.outcome(), json);

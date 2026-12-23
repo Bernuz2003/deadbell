@@ -80,3 +80,16 @@ fn events_explain_a_silent_case_without_changing_it() {
     let half = Rate { times: 1, rounds: 2 };
     assert_eq!(result.seen["f"], [("a".to_owned(), half), ("b".to_owned(), half)].into());
 }
+
+#[test]
+fn ordinary_activity_goes_well_when_nothing_rings() {
+    let ordinary = |alerts: &[Alert]| {
+        let log = Log { alerts: alerts.to_vec(), events: vec![] };
+        judge(&[&round(0, 1), &round(1, 2)], &log, &[])
+    };
+    let quiet = ordinary(&[alert(9, "elsewhere")]);
+    assert_eq!((quiet.verdict, quiet.expected.times), (Verdict::Quiet, 2));
+    let noisy = ordinary(&[alert(1, "false alarm")]);
+    assert_eq!((noisy.verdict, noisy.expected.times), (Verdict::Noisy, 1));
+    assert_eq!(noisy.others["false alarm"], Rate { times: 1, rounds: 2 });
+}

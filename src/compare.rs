@@ -14,8 +14,9 @@ use crate::{
     verdict::{Judgement, Rate, Verdict},
 };
 
-/// Fewer rounds than this cannot tell a stable alarm from a lucky one. Even these can be fooled: from
-/// the rounds we saw, a rough estimate for the worst alarm is twice in a thousand comparisons.
+/// Fewer rounds than this cannot tell a stable alarm from a lucky one. Even these can be fooled: in 25
+/// groups of five rounds the worst alarm rang never twice and always twice, so about 7 comparisons in a
+/// thousand would call it a regression. A second pair of runs settles it.
 pub const MIN_ROUNDS: usize = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -48,12 +49,28 @@ pub struct Comparison {
 pub struct CaseChange {
     pub action: String,
     pub command: String,
-    /// What happened to the expected alarm.
+    /// What happened to the expected alarm or, for ordinary activity, to the silence.
     pub change: Change,
     /// What happened to each unexpected alarm.
     pub others: BTreeMap<String, Change>,
     pub before: Judgement,
     pub after: Judgement,
+}
+
+impl CaseChange {
+    /// Alarms whose silence went through this `change` on ordinary activity. One more false alarm
+    /// counts even where something else already rang.
+    fn false_alarms(&self, wanted: Change) -> impl Iterator<Item = &String> {
+        let silence = |rate: Rate| Rate { times: rate.rounds.saturating_sub(rate.times), ..rate };
+        self.others.keys().filter(move |rule| {
+            let (before, after) = (self.before.other(rule), self.after.other(rule));
+            self.after.ordinary() && change(silence(before), silence(after)) == wanted
+        })
+    }
+
+    fn unchanged(&self) -> bool {
+        self.change == Change::Same && self.others.values().all(|change| *change == Change::Same)
+    }
 }
 
 pub fn compare(before: &Report, after: &Report) -> Result<Comparison> {
@@ -71,7 +88,8 @@ pub fn compare(before: &Report, after: &Report) -> Result<Comparison> {
         ensure!(run.trusted, "{title}: its last known alarms are missing, repeat the run");
     }
     let cases: Vec<_> = before.cases.iter().zip(&after.cases).map(|(b, a)| compare_case(b, a)).collect();
-    let any = |change| cases.iter().any(|case| case.change == change);
+    let any =
+        |change| cases.iter().any(|case| case.change == change || case.false_alarms(change).next().is_some());
     let outcome = if any(Change::Lost) {
         Outcome::Regression
     } else if any(Change::Weakened) || any(Change::Invalid) {
@@ -120,10 +138,10 @@ impl Display for Comparison {
     fn fmt(&self, f: &mut Formatter) -> fmt::Result {
         writeln!(f, "before  {}\nafter   {}\n", self.before, self.after)?;
         for (change, title) in [
-            (Change::Lost, "REGRESSED: the expected alarm always rang, now it never does"),
-            (Change::Weakened, "WEAKENED: the expected alarm always rang, now only sometimes"),
-            (Change::Gained, "RECOVERED: the expected alarm never rang, now it always does"),
-            (Change::Unstable, "UNSTABLE: the expected alarm rings only sometimes, no conclusion"),
+            (Change::Lost, "REGRESSED: it always went as expected, now it never does"),
+            (Change::Weakened, "WEAKENED: it always went as expected, now only sometimes"),
+            (Change::Gained, "RECOVERED: it never went as expected, now it always does"),
+            (Change::Unstable, "UNSTABLE: it goes as expected only sometimes, no conclusion"),
             (Change::Invalid, "INVALID: the action was not proven, no conclusion"),
         ] {
             let cases: Vec<_> = self.cases.iter().filter(|case| case.change == change).collect();
@@ -132,7 +150,8 @@ impl Display for Comparison {
             }
             writeln!(f, "{title}")?;
             for CaseChange { command, before, after, .. } in cases {
-                writeln!(f, "  {command}  {} -> {}", before.expected, after.expected)?;
+                let expectation = if before.ordinary() || after.ordinary() { "quiet" } else { "alarm" };
+                writeln!(f, "  {command}  {expectation} {} -> {}", before.expected, after.expected)?;
                 let fields: BTreeSet<_> = before.seen.keys().chain(after.seen.keys()).collect();
                 for field in fields {
                     let (old, new) = (before.seen.get(field), after.seen.get(field));
@@ -145,6 +164,18 @@ impl Display for Comparison {
                 }
             }
             writeln!(f)?;
+        }
+        for (change, title) in [
+            (Change::Lost, "REGRESSED: new false alarms on ordinary activity"),
+            (Change::Weakened, "WEAKENED: new false alarms on ordinary activity, only sometimes"),
+        ] {
+            let mut lines = Vec::new();
+            for case in &self.cases {
+                lines.extend(case.false_alarms(change).map(|rule| format!("  {}  {rule}", case.command)));
+            }
+            if !lines.is_empty() {
+                writeln!(f, "{title}\n{}\n", lines.join("\n"))?;
+            }
         }
         for (change, title) in [
             (Change::Gained, "NEW unexpected alarms"),
@@ -163,10 +194,13 @@ impl Display for Comparison {
                 writeln!(f, "{title}\n{}\n", lines.join("\n"))?;
             }
         }
-        let same = self.cases.iter().filter(|case| case.change == Change::Same).count();
-        writeln!(f, "Expected alarm unchanged in {same} of {} commands.", self.cases.len())?;
-        if self.outcome != Outcome::Success {
-            writeln!(f, "Repeat with more rounds before drawing a conclusion.")?;
+        let same = self.cases.iter().filter(|case| case.unchanged()).count();
+        writeln!(f, "Unchanged: {same} of {} commands.", self.cases.len())?;
+        if self.cases.iter().any(|case| !case.unchanged()) {
+            writeln!(
+                f,
+                "Repeat both runs before drawing a conclusion: an unstable alarm can look stable once."
+            )?;
         }
         Ok(())
     }

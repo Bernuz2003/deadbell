@@ -37,7 +37,7 @@ fn a_case_can_expect_its_own_rule() {
         case = [{ argv = ["modprobe"] }, { argv = ["insmod"], expect.pulsar = ["insmod rule"] }]
     "#;
     let action = &scenario::parse(text).unwrap()[0];
-    assert_eq!(action.expected(&action.cases[0], "pulsar"), ["modprobe rule"]);
-    assert_eq!(action.expected(&action.cases[1], "pulsar"), ["insmod rule"]);
-    assert!(action.expected(&action.cases[1], "falco").is_empty());
+    assert_eq!(action.expected(&action.cases[0], "pulsar").unwrap(), ["modprobe rule"]);
+    assert_eq!(action.expected(&action.cases[1], "pulsar").unwrap(), ["insmod rule"]);
+    assert!(action.expected(&action.cases[1], "falco").is_none());
 }

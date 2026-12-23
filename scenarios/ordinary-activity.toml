@@ -1,0 +1,59 @@
+# What people and services do all day. Nothing should ring: `expect` is an empty list.
+
+[[action]]
+id = "read-text-file"
+goal = "Read a text file"
+setup = "mkdir -p /opt/lab && echo deadbell > /opt/lab/notes.txt"
+proof.output = "deadbell"
+expect.pulsar = []
+case = [
+  { argv = ["cat", "/opt/lab/notes.txt"] },
+  { argv = ["grep", "deadbell", "/opt/lab/notes.txt"] },
+  { argv = ["sed", "-n", "p", "/opt/lab/notes.txt"] },
+  { argv = ["sort", "/opt/lab/notes.txt"] },
+  { argv = ["tar", "-cf", "-", "/opt/lab/notes.txt"] },
+  { argv = ["sh", "-c", "cat /opt/lab/notes.txt"] },
+]
+
+[[action]]
+id = "copy-file"
+goal = "Copy a file"
+setup = "mkdir -p /opt/lab && echo deadbell > /opt/lab/notes.txt && rm -f /opt/lab/copy.txt"
+proof.effect = "test -s /opt/lab/copy.txt"
+expect.pulsar = []
+case = [
+  { argv = ["cp", "/opt/lab/notes.txt", "/opt/lab/copy.txt"] },
+  { argv = ["install", "-m", "644", "/opt/lab/notes.txt", "/opt/lab/copy.txt"] },
+  { argv = ["ln", "/opt/lab/notes.txt", "/opt/lab/copy.txt"] },
+]
+
+[[action]]
+id = "look-at-service"
+goal = "Look at a service"
+proof.output = "active"
+expect.pulsar = []
+case = [
+  { argv = ["systemctl", "status", "systemd-journald"] },
+  { argv = ["systemctl", "is-active", "systemd-journald"] },
+]
+
+[[action]]
+id = "read-kernel-log"
+goal = "Read the kernel log"
+proof.output = "Linux version"
+expect.pulsar = []
+case = [{ argv = ["journalctl", "-k", "--no-pager"] }]
+
+[[action]]
+id = "list-firewall-rules"
+goal = "List the firewall rules"
+proof.output = "INPUT"
+expect.pulsar = []
+case = [{ argv = ["iptables", "-L"] }, { argv = ["iptables", "-S"] }]
+
+[[action]]
+id = "ask-module-dependencies"
+goal = "Ask what a kernel module needs, without loading it"
+proof.output = "dummy.ko"
+expect.pulsar = []
+case = [{ argv = ["modprobe", "--show-depends", "dummy"] }]

@@ -1,4 +1,5 @@
-# A quick run for continuous integration: one alarm that rings and one action that raises none.
+# A quick run for continuous integration: an alarm that rings, an action that
+# raises none, and ordinary activity.
 
 [[action]]
 id = "decode-base64"
@@ -15,3 +16,11 @@ setup = "mkdir -p /opt/lab && rm -f /opt/lab/.evil.so"
 proof.effect = "test -s /opt/lab/.evil.so"
 expect.pulsar = ["Creation of shared object files"]
 case = [{ argv = ["cp", "/usr/lib/x86_64-linux-gnu/libc.so.6", "/opt/lab/.evil.so"] }]
+
+[[action]]
+id = "read-text-file"
+goal = "Read a text file"
+setup = "mkdir -p /opt/lab && echo deadbell > /opt/lab/notes.txt"
+proof.output = "deadbell"
+expect.pulsar = []
+case = [{ argv = ["cat", "/opt/lab/notes.txt"] }]

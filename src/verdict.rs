@@ -12,6 +12,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Judgement {
     pub verdict: Verdict,
+    /// In how many rounds the expected alarm rang or, for ordinary activity, nothing rang.
     pub expected: Rate,
     /// Unexpected alarms about the same process, whatever the verdict.
     pub others: BTreeMap<String, Rate>,
@@ -30,6 +31,10 @@ pub enum Verdict {
     OtherAlarm,
     /// The action happened and nothing rang.
     Silent,
+    /// Ordinary activity, and nothing rang.
+    Quiet,
+    /// Ordinary activity, and in some rounds something rang.
+    Noisy,
     /// At least one round proves nothing, so neither does the case.
     Invalid(String),
 }
@@ -52,13 +57,18 @@ impl Rate {
 }
 
 impl Judgement {
+    /// The case is ordinary activity: every alarm is a false one.
+    pub fn ordinary(&self) -> bool {
+        matches!(self.verdict, Verdict::Quiet | Verdict::Noisy)
+    }
+
     /// Rate of an unexpected alarm, zero when it never rang.
     pub fn other(&self, rule: &str) -> Rate {
         self.others.get(rule).copied().unwrap_or(Rate { times: 0, ..self.expected })
     }
 }
 
-/// `executions` are the rounds of a single case.
+/// `executions` are the rounds of a single case. Without `expected` rules nothing should ring.
 pub fn judge(executions: &[&Execution], log: &Log, expected: &[String]) -> Judgement {
     let rounds = executions.len();
     let mut times = 0;
@@ -76,7 +86,8 @@ pub fn judge(executions: &[&Execution], log: &Log, expected: &[String]) -> Judge
             .filter(|alert| Some(alert.pid) == execution.pid)
             .map(|alert| &alert.rule)
             .partition(|rule| expected.contains(rule));
-        times += usize::from(!wanted.is_empty());
+        let as_expected = if expected.is_empty() { unwanted.is_empty() } else { !wanted.is_empty() };
+        times += usize::from(as_expected);
         for rule in unwanted {
             others.entry(rule.clone()).or_insert(Rate { times: 0, rounds }).times += 1;
         }
@@ -91,9 +102,12 @@ pub fn judge(executions: &[&Execution], log: &Log, expected: &[String]) -> Judge
             values.entry(value.clone()).or_insert(Rate { times: 0, rounds }).times += 1;
         }
     }
+    let quiet = expected.is_empty();
     let expected = Rate { times, rounds };
     let verdict = match unproven {
         Some(reason) => Verdict::Invalid(reason),
+        None if quiet && expected.always() => Verdict::Quiet,
+        None if quiet => Verdict::Noisy,
         None if expected.always() => Verdict::Detected,
         None if !expected.never() => Verdict::Flaky,
         None if others.is_empty() => Verdict::Silent,

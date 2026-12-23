@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// Grows when a program that reads the JSON would have to change.
-pub const SCHEMA: u32 = 1;
+pub const SCHEMA: u32 = 2;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Report {
@@ -76,11 +76,14 @@ fn judge_run(run: &Path) -> Result<Report> {
         for (index, case) in action.cases.iter().enumerate() {
             let rounds: Vec<_> =
                 seen.executions.iter().filter(|e| e.action == action.id && e.case == index).collect();
+            let expected = action
+                .expected(case, &plan.sensor)
+                .with_context(|| format!("action `{}` has a case without expectation", action.id))?;
             cases.push(CaseReport {
                 action: action.id.clone(),
                 goal: action.goal.clone(),
                 command: case.argv.join(" "),
-                judgement: judge(&rounds, &log, action.expected(case, &plan.sensor)),
+                judgement: judge(&rounds, &log, expected),
             });
         }
     }
@@ -123,7 +126,7 @@ impl Display for Report {
             let width = group.iter().map(|case| case.command.len()).max().unwrap_or(0);
             for CaseReport { command, judgement, .. } in group {
                 writeln!(f, "  {command:<width$}  {}", describe(judgement))?;
-                if judgement.verdict != Verdict::Detected {
+                if !matches!(judgement.verdict, Verdict::Detected | Verdict::Quiet) {
                     for line in seen(judgement) {
                         writeln!(f, "    {line}")?;
                     }
@@ -169,6 +172,8 @@ fn label(verdict: &Verdict) -> &'static str {
         Verdict::Flaky => "FLAKY",
         Verdict::OtherAlarm => "OTHER",
         Verdict::Silent => "SILENT",
+        Verdict::Quiet => "quiet",
+        Verdict::Noisy => "NOISE",
         Verdict::Invalid(_) => "invalid",
     }
 }
@@ -178,7 +183,7 @@ fn describe(judgement: &Judgement) -> String {
     match &judgement.verdict {
         Verdict::Flaky => text += &format!(" {}", judgement.expected),
         Verdict::Invalid(reason) => text += &format!(" ({reason})"),
-        Verdict::Detected | Verdict::OtherAlarm | Verdict::Silent => {}
+        _ => {}
     }
     if !judgement.others.is_empty() {
         let others: Vec<_> = judgement
@@ -186,7 +191,8 @@ fn describe(judgement: &Judgement) -> String {
             .iter()
             .map(|(rule, rate)| if rate.always() { rule.clone() } else { format!("{rule} {rate}") })
             .collect();
-        text += &format!(" [other alarms: {}]", others.join(", "));
+        let title = if judgement.verdict == Verdict::Noisy { "alarms" } else { "other alarms" };
+        text += &format!(" [{title}: {}]", others.join(", "));
     }
     text
 }
