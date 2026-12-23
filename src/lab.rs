@@ -9,6 +9,7 @@ use std::{
 use anyhow::{Context, Result, ensure};
 
 use crate::{
+    assets::digest,
     disk,
     observation::{self as layout, Plan},
     scenario, sensor, vm,
@@ -30,6 +31,9 @@ pub fn run(
 ) -> Result<PathBuf> {
     let sensor = sensor::by_name(name)?;
     let files = assets.join(name).join(release);
+    for needed in [&files, &assets.join(IMAGE)] {
+        ensure!(needed.exists(), "{} is missing: try `deadbell fetch`", needed.display());
+    }
     let mut actions = scenario::load_dir(scenarios)?;
     actions.retain(|action| action.expect.contains_key(name));
     ensure!(!actions.is_empty(), "no scenario has an expectation for {name}");
@@ -50,13 +54,21 @@ pub fn run(
         }
     }
 
-    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+    let stamp = SystemTime::now().duration_since(UNIX_EPOCH)?.as_millis();
     let run = out.join(format!("{name}-{release}-{stamp}"));
     let staging = run.join("payload");
     fs::create_dir_all(out)?;
     fs::create_dir(&run).with_context(|| format!("cannot create {}", run.display()))?;
     fs::create_dir_all(staging.join(layout::RESULTS_DIR))?;
-    let plan = Plan { sensor: name.to_owned(), release: release.to_owned(), rounds, actions };
+    let base = assets.join(IMAGE);
+    let plan = Plan {
+        sensor: name.to_owned(),
+        release: release.to_owned(),
+        files: digest(&files)?,
+        image: digest(&base)?,
+        rounds,
+        actions,
+    };
     let plan = serde_json::to_vec_pretty(&plan)?;
     fs::write(run.join(layout::PLAN), &plan)?;
     fs::write(staging.join(layout::PLAN), &plan)?;
@@ -67,7 +79,7 @@ pub fn run(
     disk::create(&image, &staging)?;
     fs::remove_dir_all(&staging)?;
     let console = run.join("console.log");
-    vm::run(&assets.join(IMAGE), &image, &console, BOOT_TIMEOUT + ROUND_TIMEOUT * rounds)?;
+    vm::run(&base, &image, &console, BOOT_TIMEOUT + ROUND_TIMEOUT * rounds)?;
     disk::extract(&image, layout::RESULTS_DIR, &run)?;
     fs::remove_file(&image)?;
 

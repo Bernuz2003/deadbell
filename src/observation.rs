@@ -14,6 +14,9 @@ pub const SENSOR_LOG: &str = "sensor.log";
 pub struct Plan {
     pub sensor: String,
     pub release: String,
+    /// SHA-256 of the files of the sensor and of the VM image.
+    pub files: String,
+    pub image: String,
     pub rounds: u32,
     pub actions: Vec<Action>,
 }
@@ -22,7 +25,7 @@ pub struct Plan {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Observations {
     pub kernel: String,
-    /// Process that raised the known alarm after the last case. Without it, silence cannot be trusted.
+    /// Process that raised the known alarms after the last case. Without it, silence cannot be trusted.
     pub final_canary: Option<u32>,
     pub executions: Vec<Execution>,
 }

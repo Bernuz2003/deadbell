@@ -1,4 +1,6 @@
 /target
 /assets
 /runs
+/deadbell
+/deadbell-*.tar.gz
 *.local.md

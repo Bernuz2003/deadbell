@@ -1,0 +1,95 @@
+{
+  "schema": 1,
+  "sensor": "pulsar",
+  "release": "0.10.1",
+  "files": "099eb802a130f3cab8971c5b7b37c537aeac1845ac68c140ac40c1ae5800c0f7",
+  "image": "f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f",
+  "scenarios": "63585b12dd5815847017f9ef9d4bf78d252ec6b844ea8d810cb8f85f41d00526",
+  "kernel": "6.12.122+deb13-amd64",
+  "rounds": 5,
+  "trusted": true,
+  "cases": [
+    {
+      "action": "decode-base64",
+      "goal": "Decode a base64 payload",
+      "command": "base64 -d /opt/lab/payload",
+      "verdict": "detected",
+      "expected": {
+        "times": 5,
+        "rounds": 5
+      },
+      "others": {},
+      "seen": {
+        "Exec header.image": {
+          "/usr/bin/base64": {
+            "times": 2,
+            "rounds": 5
+          },
+          "/usr/local/bin/deadbell": {
+            "times": 3,
+            "rounds": 5
+          }
+        },
+        "Exec payload.argv": {
+          "[\"base64\",\"-d\",\"/opt/lab/payload\"]": {
+            "times": 5,
+            "rounds": 5
+          }
+        },
+        "Exec payload.filename": {
+          "/usr/bin/base64": {
+            "times": 5,
+            "rounds": 5
+          }
+        }
+      }
+    },
+    {
+      "action": "create-hidden-library",
+      "goal": "Create a hidden shared library",
+      "command": "cp /usr/lib/x86_64-linux-gnu/libc.so.6 /opt/lab/.evil.so",
+      "verdict": "silent",
+      "expected": {
+        "times": 0,
+        "rounds": 5
+      },
+      "others": {},
+      "seen": {
+        "Exec header.image": {
+          "/usr/bin/cp": {
+            "times": 2,
+            "rounds": 5
+          },
+          "/usr/local/bin/deadbell": {
+            "times": 3,
+            "rounds": 5
+          }
+        },
+        "Exec payload.argv": {
+          "[\"cp\",\"/usr/lib/x86_64-linux-gnu/libc.so.6\",\"/opt/lab/.evil.so\"]": {
+            "times": 5,
+            "rounds": 5
+          }
+        },
+        "Exec payload.filename": {
+          "/usr/bin/cp": {
+            "times": 5,
+            "rounds": 5
+          }
+        },
+        "FileCreated header.image": {
+          "/usr/bin/cp": {
+            "times": 5,
+            "rounds": 5
+          }
+        },
+        "FileCreated payload.filename": {
+          "/opt/lab/.evil.so": {
+            "times": 5,
+            "rounds": 5
+          }
+        }
+      }
+    }
+  ]
+}

@@ -31,7 +31,10 @@ pub fn run(payload: &Path) -> Result<()> {
 
     let sensor = sensor::by_name(&plan.sensor)?;
     let mut daemon = sensor.start(&payload.join(layout::SENSOR_DIR), File::create(&log)?)?;
-    ensure!(rings(sensor, &log, STARTUP)?.is_some(), "the sensor never raised its known alarm");
+    ensure!(
+        rings(sensor, &log, STARTUP)?.is_some(),
+        "the sensor started blind: it never raised all its known alarms"
+    );
 
     let mut executions = Vec::new();
     for round in 0..plan.rounds {
@@ -68,7 +71,7 @@ fn rings(sensor: &dyn Sensor, log: &Path, timeout: Duration) -> Result<Option<u3
         child.wait()?;
         let heard = wait_until(Duration::from_secs(1), || {
             let text = String::from_utf8_lossy(&fs::read(log)?).into_owned();
-            Ok(canary.heard(pid, &sensor::parse_alerts(sensor, &text)))
+            Ok(canary.heard(pid, &sensor::parse_log(sensor, &text).alerts))
         })?;
         if heard {
             return Ok(Some(pid));

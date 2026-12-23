@@ -1,7 +1,7 @@
 //! A disposable VM: no network, no login, and the base image is never written.
 
 use std::{
-    fs,
+    fs::{self, File},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     thread,
@@ -29,6 +29,8 @@ fn unit() -> String {
 
 /// Boots `image` with the payload disk attached and waits for it to power off.
 pub fn run(image: &Path, payload: &Path, console: &Path, timeout: Duration) -> Result<()> {
+    let kvm = File::options().read(true).write(true).open("/dev/kvm");
+    kvm.context("KVM is needed, but /dev/kvm cannot be opened")?;
     let image = absolute(image)?;
     let payload = absolute(payload)?;
     let scratch = payload.parent().context("payload disk without folder")?;

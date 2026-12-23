@@ -1,6 +1,6 @@
 use deadbell::{
     observation::{Execution, Outcome},
-    sensor::Alert,
+    sensor::{Alert, Event, Log},
     verdict::{Judgement, Rate, Verdict, judge},
 };
 
@@ -15,7 +15,8 @@ fn alert(pid: u32, rule: &str) -> Alert {
 }
 
 fn judgement(executions: &[Execution], alerts: &[Alert]) -> Judgement {
-    judge(&executions.iter().collect::<Vec<_>>(), alerts, &[EXPECTED.into()])
+    let log = Log { alerts: alerts.to_vec(), events: vec![] };
+    judge(&executions.iter().collect::<Vec<_>>(), &log, &[EXPECTED.into()])
 }
 
 fn verdict(executions: &[Execution], alerts: &[Alert]) -> Verdict {
@@ -31,21 +32,21 @@ fn detected_when_the_expected_alarm_always_rings() {
 #[test]
 fn flaky_when_it_rings_only_sometimes() {
     let result = judgement(&[round(0, 1), round(1, 2)], &[alert(1, EXPECTED)]);
-    assert_eq!((result.verdict, result.expected), (Verdict::Flaky, Rate { rang: 1, rounds: 2 }));
+    assert_eq!((result.verdict, result.expected), (Verdict::Flaky, Rate { times: 1, rounds: 2 }));
 }
 
 #[test]
 fn another_alarm_is_not_silence() {
     let result = judgement(&[round(0, 1)], &[alert(1, "other")]);
     assert_eq!(result.verdict, Verdict::OtherAlarm);
-    assert_eq!(result.other("other"), Rate { rang: 1, rounds: 1 });
+    assert_eq!(result.other("other"), Rate { times: 1, rounds: 1 });
 }
 
 #[test]
 fn unexpected_alarms_survive_a_detection() {
     let result = judgement(&[round(0, 1)], &[alert(1, EXPECTED), alert(1, "other")]);
     assert_eq!(result.verdict, Verdict::Detected);
-    assert_eq!(result.other("other"), Rate { rang: 1, rounds: 1 });
+    assert_eq!(result.other("other"), Rate { times: 1, rounds: 1 });
 }
 
 #[test]
@@ -66,5 +67,16 @@ fn an_unproven_action_is_never_a_finding() {
 fn an_alarm_repeated_in_a_round_counts_once() {
     let alerts = [alert(1, EXPECTED), alert(1, EXPECTED), alert(1, "other"), alert(1, "other")];
     let result = judgement(&[round(0, 1), round(1, 2)], &alerts);
-    assert_eq!((result.expected.rang, result.other("other").rang), (1, 1));
+    assert_eq!((result.expected.times, result.other("other").times), (1, 1));
+}
+
+#[test]
+fn events_explain_a_silent_case_without_changing_it() {
+    let events = [(1, "a"), (1, "a"), (2, "b"), (9, "c")];
+    let events = events.map(|(pid, value)| Event { pid, field: "f".into(), value: value.into() });
+    let log = Log { alerts: vec![], events: events.into() };
+    let result = judge(&[&round(0, 1), &round(1, 2)], &log, &[EXPECTED.into()]);
+    assert_eq!(result.verdict, Verdict::Silent);
+    let half = Rate { times: 1, rounds: 2 };
+    assert_eq!(result.seen["f"], [("a".to_owned(), half), ("b".to_owned(), half)].into());
 }

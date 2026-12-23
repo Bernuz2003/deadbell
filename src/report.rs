@@ -1,171 +1,166 @@
-//! Human-readable summaries of the runs.
+//! The result of a run: judged from the raw data, printed, or saved as JSON.
 
-use std::{collections::BTreeMap, fs, path::Path};
+use std::{
+    collections::BTreeMap,
+    fmt::{self, Display, Formatter},
+    fs,
+    path::Path,
+};
 
 use anyhow::{Context, Result, ensure};
+use serde::{Deserialize, Serialize};
 
 use crate::{
-    compare::{Change, Comparison, MIN_ROUNDS, compare as compare_case},
+    Outcome,
+    assets::digest_text,
     observation::{self as layout, Observations, Plan},
-    scenario::Action,
     sensor,
     verdict::{Judgement, Rate, Verdict, judge},
 };
 
-struct Run {
-    title: String,
-    sensor: String,
-    actions: Vec<Action>,
-    kernel: String,
-    rounds: usize,
-    alive: bool,
-    entries: Vec<Entry>,
+/// Grows when a program that reads the JSON would have to change.
+pub const SCHEMA: u32 = 1;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Report {
+    pub schema: u32,
+    pub sensor: String,
+    pub release: String,
+    /// SHA-256 of the files of the sensor, of the VM image and of the actions.
+    pub files: String,
+    pub image: String,
+    pub scenarios: String,
+    pub kernel: String,
+    pub rounds: usize,
+    /// The last known alarms are in the log. Without them, silence cannot be trusted.
+    pub trusted: bool,
+    pub cases: Vec<CaseReport>,
 }
 
-struct Entry {
-    goal: String,
-    command: String,
-    judgement: Judgement,
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CaseReport {
+    pub action: String,
+    pub goal: String,
+    pub command: String,
+    #[serde(flatten)]
+    pub judgement: Judgement,
 }
 
-fn load(run: &Path) -> Result<Run> {
+/// Reads the folder of a run, or a report saved as JSON.
+pub fn load(path: &Path) -> Result<Report> {
+    if path.is_dir() { judge_run(path) } else { read_json(path) }
+        .with_context(|| format!("cannot load {}", path.display()))
+}
+
+fn read_json(path: &Path) -> Result<Report> {
+    #[derive(Deserialize)]
+    struct Versioned {
+        schema: u32,
+    }
+    let text = fs::read(path)?;
+    let Versioned { schema } = serde_json::from_slice(&text)?;
+    ensure!(schema == SCHEMA, "the report has schema {schema}, this version reads {SCHEMA}");
+    Ok(serde_json::from_slice(&text)?)
+}
+
+fn judge_run(run: &Path) -> Result<Report> {
     let read = |path: &Path| fs::read(path).with_context(|| format!("cannot read {}", path.display()));
     let results = run.join(layout::RESULTS_DIR);
     let plan: Plan = serde_json::from_slice(&read(&run.join(layout::PLAN))?)?;
     let seen: Observations = serde_json::from_slice(&read(&results.join(layout::OBSERVATIONS))?)?;
-    let log = read(&results.join(layout::SENSOR_LOG))?;
     let sensor = sensor::by_name(&plan.sensor)?;
-    let alerts = sensor::parse_alerts(sensor, &String::from_utf8_lossy(&log));
-    let alive = seen.final_canary.is_some_and(|pid| sensor.canary().heard(pid, &alerts));
+    let log = sensor::parse_log(sensor, &String::from_utf8_lossy(&read(&results.join(layout::SENSOR_LOG))?));
 
-    let mut entries = Vec::new();
+    let mut cases = Vec::new();
     for action in &plan.actions {
         for (index, case) in action.cases.iter().enumerate() {
             let rounds: Vec<_> =
                 seen.executions.iter().filter(|e| e.action == action.id && e.case == index).collect();
-            entries.push(Entry {
+            cases.push(CaseReport {
+                action: action.id.clone(),
                 goal: action.goal.clone(),
                 command: case.argv.join(" "),
-                judgement: judge(&rounds, &alerts, action.expected(case, &plan.sensor)),
+                judgement: judge(&rounds, &log, action.expected(case, &plan.sensor)),
             });
         }
     }
-    let title = format!("{} {} on Linux {}, {} rounds", plan.sensor, plan.release, seen.kernel, plan.rounds);
-    Ok(Run {
-        title,
+    Ok(Report {
+        schema: SCHEMA,
+        trusted: seen.final_canary.is_some_and(|pid| sensor.canary().heard(pid, &log.alerts)),
+        scenarios: digest_text(&serde_json::to_vec(&plan.actions)?),
         sensor: plan.sensor,
-        actions: plan.actions,
+        release: plan.release,
+        files: plan.files,
+        image: plan.image,
         kernel: seen.kernel,
         rounds: plan.rounds as usize,
-        alive,
-        entries,
+        cases,
     })
 }
 
-impl Run {
-    fn summary(&self) -> String {
+impl Report {
+    /// Missing alarms are findings, not failures: only a comparison can tell a regression.
+    pub fn outcome(&self) -> Outcome {
+        let invalid = |case: &CaseReport| matches!(case.judgement.verdict, Verdict::Invalid(_));
+        if self.trusted && !self.cases.iter().any(invalid) { Outcome::Success } else { Outcome::Inconclusive }
+    }
+
+    pub fn summary(&self) -> String {
         let mut totals = BTreeMap::new();
-        for entry in &self.entries {
-            *totals.entry(label(&entry.judgement.verdict)).or_insert(0) += 1;
+        for case in &self.cases {
+            *totals.entry(label(&case.judgement.verdict)).or_insert(0) += 1;
         }
         let totals: Vec<_> = totals.iter().map(|(label, count)| format!("{count} {label}")).collect();
-        format!("{}: {}", self.title, totals.join(", "))
+        let Self { sensor, release, kernel, rounds, .. } = self;
+        format!("{sensor} {release} on Linux {kernel}, {rounds} rounds: {}", totals.join(", "))
     }
 }
 
-pub fn print(run: &Path) -> Result<()> {
-    let loaded = load(run)?;
-    for group in loaded.entries.chunk_by(|a, b| a.goal == b.goal) {
-        println!("{}", group[0].goal);
-        let width = group.iter().map(|entry| entry.command.len()).max().unwrap_or(0);
-        for entry in group {
-            println!("  {:<width$}  {}", entry.command, describe(&entry.judgement));
-        }
-        println!();
-    }
-    println!("{}", loaded.summary());
-    if !loaded.alive {
-        println!("WARNING: the last known alarm is missing, silent cases cannot be trusted.");
-    }
-    println!("These cases are a sample: the totals do not measure the coverage of the sensor.");
-    println!("Raw data: {}", run.display());
-    Ok(())
-}
-
-/// Shows which alarms changed between two runs of the same experiment.
-pub fn compare(before: &Path, after: &Path) -> Result<()> {
-    let (before, after) = (load(before)?, load(after)?);
-    ensure!(before.sensor == after.sensor, "the two runs used different sensors");
-    ensure!(before.actions == after.actions, "the two runs used different scenarios");
-    ensure!(before.kernel == after.kernel, "the two runs used different kernels");
-    for run in [&before, &after] {
-        ensure!(run.rounds >= MIN_ROUNDS, "{}: at least {MIN_ROUNDS} rounds are needed", run.title);
-        ensure!(run.alive, "{}: its last known alarm is missing, repeat the run", run.title);
-    }
-
-    let mut sections = [
-        ("REGRESSED: the expected alarm always rang, now it never does", vec![]),
-        ("WEAKENED: the expected alarm always rang, now only sometimes: try more rounds", vec![]),
-        ("RECOVERED: the expected alarm never rang, now it always does", vec![]),
-        ("UNSTABLE: the expected alarm rings only sometimes, no conclusion", vec![]),
-        ("INVALID: the action was not proven", vec![]),
-        ("NEW unexpected alarms", vec![]),
-        ("GONE unexpected alarms", vec![]),
-        ("UNSTABLE unexpected alarms, no conclusion", vec![]),
-    ];
-    let mut same = 0;
-    for (old, new) in before.entries.iter().zip(&after.entries) {
-        let command = &old.command;
-        let (old, new) = (&old.judgement, &new.judgement);
-        let (expected, others) = match compare_case(old, new) {
-            Comparison::Invalid(reason) => {
-                sections[4].1.push(format!("{command}  ({reason})"));
-                continue;
+impl Display for Report {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        for group in self.cases.chunk_by(|a, b| a.action == b.action) {
+            writeln!(f, "{}", group[0].goal)?;
+            let width = group.iter().map(|case| case.command.len()).max().unwrap_or(0);
+            for CaseReport { command, judgement, .. } in group {
+                writeln!(f, "  {command:<width$}  {}", describe(judgement))?;
+                if judgement.verdict != Verdict::Detected {
+                    for line in seen(judgement) {
+                        writeln!(f, "    {line}")?;
+                    }
+                }
             }
-            Comparison::Valid { expected, others } => (expected, others),
-        };
-        let section = match expected {
-            Change::Lost => Some(0),
-            Change::Weakened => Some(1),
-            Change::Gained => Some(2),
-            Change::Unstable => Some(3),
-            Change::Same => None,
-        };
-        match section {
-            Some(index) => {
-                sections[index].1.push(format!(
-                    "{command}  {} -> {}",
-                    rate(old.expected),
-                    rate(new.expected)
-                ));
-            }
-            None => same += 1,
+            writeln!(f)?;
         }
-        for (rule, change) in others {
-            let index = match change {
-                Change::Gained => 5,
-                Change::Lost => 6,
-                Change::Weakened | Change::Unstable => 7,
-                Change::Same => continue,
-            };
-            let rates = format!("{} -> {}", rate(old.other(&rule)), rate(new.other(&rule)));
-            sections[index].1.push(format!("{command}  {rates}  {rule}"));
+        writeln!(f, "{}", self.summary())?;
+        if !self.trusted {
+            writeln!(f, "WARNING: the last known alarms are missing, silent cases cannot be trusted.")?;
         }
+        writeln!(f, "These cases are a sample: the totals do not measure the coverage of the sensor.")?;
+        Ok(())
     }
-
-    println!("before  {}\nafter   {}\n", before.summary(), after.summary());
-    for (title, lines) in sections.iter().filter(|(_, lines)| !lines.is_empty()) {
-        println!("{title}\n  {}\n", lines.join("\n  "));
-    }
-    println!("Expected alarm unchanged in {same} of {} commands.", before.entries.len());
-    if !sections[0].1.is_empty() {
-        println!("Before reporting a regression, confirm it with more rounds.");
-    }
-    Ok(())
 }
 
-fn rate(rate: Rate) -> String {
-    format!("{}/{}", rate.rang, rate.rounds)
+/// What the sensor saw tells a rule that does not match from an event that never arrived.
+fn seen(judgement: &Judgement) -> Vec<String> {
+    if judgement.seen.is_empty() {
+        return vec!["the sensor saw nothing about this process".into()];
+    }
+    judgement.seen.iter().map(|(field, values)| format!("{field} = {}", show(Some(values)))).collect()
+}
+
+/// The values of a field, with a count only for those that change from round to round.
+pub fn show(values: Option<&BTreeMap<String, Rate>>) -> String {
+    let values = values.into_iter().flatten();
+    let values: Vec<_> = values
+        .map(|(value, rate)| if rate.always() { value.clone() } else { format!("{value} ({rate})") })
+        .collect();
+    if values.is_empty() { "nothing".into() } else { values.join(" or ") }
+}
+
+impl Display for Rate {
+    fn fmt(&self, f: &mut Formatter) -> fmt::Result {
+        write!(f, "{}/{}", self.times, self.rounds)
+    }
 }
 
 fn label(verdict: &Verdict) -> &'static str {
@@ -179,9 +174,9 @@ fn label(verdict: &Verdict) -> &'static str {
 }
 
 fn describe(judgement: &Judgement) -> String {
-    let mut text = format!("{:<7}", label(&judgement.verdict));
+    let mut text = label(&judgement.verdict).to_owned();
     match &judgement.verdict {
-        Verdict::Flaky => text += &format!(" {}", rate(judgement.expected)),
+        Verdict::Flaky => text += &format!(" {}", judgement.expected),
         Verdict::Invalid(reason) => text += &format!(" ({reason})"),
         Verdict::Detected | Verdict::OtherAlarm | Verdict::Silent => {}
     }
@@ -189,7 +184,7 @@ fn describe(judgement: &Judgement) -> String {
         let others: Vec<_> = judgement
             .others
             .iter()
-            .map(|(rule, r)| if r.always() { rule.clone() } else { format!("{rule} {}", rate(*r)) })
+            .map(|(rule, rate)| if rate.always() { rule.clone() } else { format!("{rule} {rate}") })
             .collect();
         text += &format!(" [other alarms: {}]", others.join(", "));
     }

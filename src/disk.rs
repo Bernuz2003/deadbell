@@ -2,7 +2,7 @@
 
 use std::{
     fs,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Command, Stdio},
 };
 
@@ -35,6 +35,16 @@ pub fn extract(image: &Path, name: &str, dest: &Path) -> Result<()> {
         .status()
         .context("cannot run debugfs (package e2fsprogs)")?;
     Ok(())
+}
+
+/// Every file below `dir`, in no particular order.
+pub fn files(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))? {
+        let path = entry?.path();
+        if path.is_dir() { found.extend(files(&path)?) } else { found.push(path) }
+    }
+    Ok(found)
 }
 
 pub fn copy_dir(from: &Path, to: &Path) -> Result<()> {

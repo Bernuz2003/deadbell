@@ -1,0 +1,17 @@
+# A quick run for continuous integration: one alarm that rings and one action that raises none.
+
+[[action]]
+id = "decode-base64"
+goal = "Decode a base64 payload"
+setup = "mkdir -p /opt/lab && echo ZGVhZGJlbGw= > /opt/lab/payload"
+proof.output = "deadbell"
+expect.pulsar = ["Base64 execution"]
+case = [{ argv = ["base64", "-d", "/opt/lab/payload"] }]
+
+[[action]]
+id = "create-hidden-library"
+goal = "Create a hidden shared library"
+setup = "mkdir -p /opt/lab && rm -f /opt/lab/.evil.so"
+proof.effect = "test -s /opt/lab/.evil.so"
+expect.pulsar = ["Creation of shared object files"]
+case = [{ argv = ["cp", "/usr/lib/x86_64-linux-gnu/libc.so.6", "/opt/lab/.evil.so"] }]

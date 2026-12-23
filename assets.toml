@@ -1,0 +1,20 @@
+# What `deadbell fetch` downloads into `assets/`. Another checksum means another experiment.
+# Only sources that never change: one that is rebuilt in place would break every new installation.
+# For a folder, the checksum is the one of the sorted list of its files:
+# (cd rules && find * -type f | LC_ALL=C sort | xargs sha256sum | sha256sum)
+
+[[asset]]
+path = "images/debian-13-nocloud-amd64.qcow2"
+url = "https://cloud.debian.org/images/cloud/trixie/20261217-2695/debian-13-nocloud-amd64-20261217-2695.qcow2"
+sha256 = "f0f0feb398f6af34a3e14396a4a81b89c3a2de2561ad3cb7df01d824529efe5f"
+
+[[asset]]
+path = "pulsar/0.10.1/pulsard"
+url = "https://github.com/exein-io/pulsar/releases/download/v0.10.1/pulsard-x86_64-static"
+sha256 = "9e49eb826073ec7eb487e3a4f61d738958d87b3a4057686bd82f691fee9710f7"
+
+[[asset]]
+path = "pulsar/0.10.1/rules"
+url = "https://codeload.github.com/exein-io/pulsar/tar.gz/v0.10.1"
+folder = "pulsar-0.10.1/rules"
+sha256 = "a38ed67fb162a815601418e4f82c48f452ac3755290b6c7ea47cdb5ad232f89e"

@@ -1,17 +1,33 @@
 use deadbell::{
-    compare::{Change, Comparison, MIN_ROUNDS, change, compare},
+    Outcome,
+    compare::{Change, MIN_ROUNDS, change, compare},
+    report::{CaseReport, Report, SCHEMA},
     verdict::{Judgement, Rate, Verdict},
 };
 
 const N: usize = MIN_ROUNDS;
 
-fn rate(rang: usize, rounds: usize) -> Rate {
-    Rate { rang, rounds }
+fn rate(times: usize, rounds: usize) -> Rate {
+    Rate { times, rounds }
 }
 
-fn judgement(verdict: Verdict, rang: usize, others: &[(&str, usize)]) -> Judgement {
-    let others = others.iter().map(|(rule, rang)| ((*rule).to_owned(), rate(*rang, N))).collect();
-    Judgement { verdict, expected: rate(rang, N), others }
+fn report(verdict: Verdict, times: usize, others: &[(&str, usize)]) -> Report {
+    let others = others.iter().map(|(rule, times)| ((*rule).to_owned(), rate(*times, N))).collect();
+    let judgement = Judgement { verdict, expected: rate(times, N), others, seen: [].into() };
+    let [sensor, release, files, image, scenarios, kernel] = ["s", "r", "f", "i", "a", "k"].map(String::from);
+    let cases = vec![CaseReport { action: "a".into(), goal: "g".into(), command: "c".into(), judgement }];
+    Report {
+        schema: SCHEMA,
+        sensor,
+        release,
+        files,
+        image,
+        scenarios,
+        kernel,
+        rounds: N,
+        trusted: true,
+        cases,
+    }
 }
 
 #[test]
@@ -35,23 +51,51 @@ fn an_unstable_alarm_is_never_a_regression() {
 }
 
 #[test]
-fn an_invalid_side_is_inconclusive() {
-    let good = judgement(Verdict::Detected, N, &[]);
-    let bad = judgement(Verdict::Invalid("setup failed".into()), 0, &[]);
-    assert_eq!(compare(&good, &bad), Comparison::Invalid("after: setup failed".into()));
-    assert_eq!(compare(&bad, &good), Comparison::Invalid("before: setup failed".into()));
+fn the_outcome_tells_a_regression_from_no_answer() {
+    let good = report(Verdict::Detected, N, &[]);
+    let outcome = |after: &Report| compare(&good, after).unwrap().outcome;
+    assert_eq!(outcome(&good), Outcome::Success);
+    assert_eq!(outcome(&report(Verdict::Silent, 0, &[])), Outcome::Regression);
+    assert_eq!(outcome(&report(Verdict::Flaky, 1, &[])), Outcome::Inconclusive);
+    assert_eq!(outcome(&report(Verdict::Invalid("setup failed".into()), 0, &[])), Outcome::Inconclusive);
 }
 
 #[test]
 fn unexpected_alarms_are_compared_one_by_one() {
-    let before = judgement(Verdict::Detected, N, &[("gone", N), ("kept", N), ("shaky", 1)]);
-    let after = judgement(Verdict::Detected, N, &[("kept", N), ("new", N)]);
-    let others = [
+    let before = report(Verdict::Detected, N, &[("gone", N), ("kept", N), ("shaky", 1)]);
+    let after = report(Verdict::Detected, N, &[("kept", N), ("new", N)]);
+    let expected = [
         ("gone", Change::Lost),
         ("kept", Change::Same),
         ("new", Change::Gained),
         ("shaky", Change::Unstable),
     ]
     .map(|(rule, change)| (rule.to_owned(), change));
-    assert_eq!(compare(&before, &after), Comparison::Valid { expected: Change::Same, others: others.into() });
+    let case = &compare(&before, &after).unwrap().cases[0];
+    assert_eq!((case.change, &case.others), (Change::Same, &expected.into()));
+}
+
+#[test]
+fn different_experiments_cannot_be_compared() {
+    let base = report(Verdict::Detected, N, &[]);
+    let edits: [fn(&mut Report); 6] = [
+        |r| r.sensor = "x".into(),
+        |r| r.scenarios = "x".into(),
+        |r| r.image = "x".into(),
+        |r| r.cases.clear(),
+        |r| r.cases[0].judgement.expected.rounds = N - 1,
+        |r| r.trusted = false,
+    ];
+    for edit in edits {
+        let mut other = base.clone();
+        edit(&mut other);
+        assert!(compare(&base, &other).is_err());
+    }
+}
+
+#[test]
+fn two_empty_reports_are_not_a_success() {
+    let mut empty = report(Verdict::Detected, N, &[]);
+    empty.cases.clear();
+    assert!(compare(&empty, &empty).is_err());
 }
